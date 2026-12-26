@@ -83,6 +83,52 @@ describe("Showdown text parsing", () => {
     expect(parse("Koffing @ Berry\nItem: No Item").teams[0]!.pokemon[0]).not.toHaveProperty("item");
   });
 
+  it("handles full-uppercase and mixed-case field names, stats, flags, and special moves", () => {
+    const result = parse(
+      [
+        "Koffing @ NO ITEM",
+        "ABILITY: Levitate",
+        "LEVEL: 50",
+        "SHINY",
+        "GIGANTAMAX: YES",
+        "TERA TYPE: Poison",
+        "POKEBALL: Safari Ball",
+        "EVS: 252 HP / 4 DEF / 252 SPD",
+        "IVS: 0 ATK / 30 SPE",
+        "CALM NATURE",
+        "- HIDDEN POWER [ICE]",
+        "- FRUSTRATION",
+      ].join("\n"),
+    );
+    expect(result.diagnostics).toEqual([]);
+    expect(result.teams[0]!.pokemon[0]).toEqual({
+      species: "Koffing",
+      ability: "Levitate",
+      level: 50,
+      shiny: true,
+      gigantamax: true,
+      teraType: "Poison",
+      pokeball: "Safari Ball",
+      evs: { hp: 252, def: 4, spd: 252 },
+      ivs: { atk: 0, spe: 30 },
+      nature: "CALM",
+      hpType: "ICE",
+      happiness: 0,
+      moves: ["Hidden Power ICE", "FRUSTRATION"],
+    });
+    expect(
+      parse("Koffing\nSHINY: YES\nGIGANTAMAX\nHAPPINESS: 100").teams[0]!.pokemon[0],
+    ).toMatchObject({ shiny: true, gigantamax: true, happiness: 100 });
+    expect(parse("Koffing\nLEVEL: 999").diagnostics).toEqual([
+      {
+        code: "number-range",
+        severity: "warning",
+        message: "level is outside its traditional range; value preserved",
+        line: 2,
+      },
+    ]);
+  });
+
   it.each([true, false])(
     "gives explicit Hidden Power and happiness fields priority (before=%s)",
     (before) => {

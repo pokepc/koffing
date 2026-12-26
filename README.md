@@ -66,4 +66,17 @@ Parsing preserves supported numeric values and extra moves. It reports unknown s
 
 The previous class API and `name`/`nickname` schema were intentionally removed; this is a breaking rewrite. The runtime has no dependencies. The optional `koffing/validator` entry point checks field types, integers, identifiers, and basic team rules using generated JSON lookup tables. The official `pokemon-showdown` package is development-only, used for differential tests, benchmarks, and lookup generation. Its reference release and commit are recorded in `packages/koffing/test/upstream.json` and the frozen lockfile. Species normalization and full competitive legality remain outside Koffing's scope.
 
+## Benchmarks
+
+Compared locally against Pokémon Showdown's official team module (`Teams.import` / `Teams.export`) on Apple Silicon (Node.js 26.15.1, Vitest 5.1.2):
+
+| Task                                   | Koffing                    | Pokémon Showdown           | Comparison   |
+| -------------------------------------- | -------------------------- | -------------------------- | ------------ |
+| Read a 6-Pokémon team                  | ~169,000 / sec (0.006 ms)  | ~108,000 / sec (0.010 ms)  | ~1.6× faster |
+| Export a 6-Pokémon team                | ~414,000 / sec (0.0025 ms) | ~421,000 / sec (0.0024 ms) | At parity    |
+| Read a 100-team backup (600 Pokémon)   | ~1,640 / sec (0.69 ms)     | ~1,100 / sec (0.91 ms)     | ~1.3× faster |
+| Export a 100-team backup (600 Pokémon) | ~3,940 / sec (0.26 ms)     | —                          | —            |
+
+Koffing also preserves team headers/metadata, reports line-by-line diagnostics, and enforces resource limits while parsing. Run `pnpm bench` to reproduce locally, or read the [full benchmark report](packages/koffing/BENCHMARKS.md).
+
 MIT licensed. Pokémon is a trademark of its respective owners; this project is unaffiliated.

@@ -97,4 +97,17 @@ The compatibility target is Showdown's exported text and sparse `PokemonSet` sha
 
 Differential tests compare supported semantic behavior with the official server implementation. The development-only reference version and source commit are recorded in `test/upstream.json`, and `pnpm-lock.yaml` fixes its installation. This dependency also supplies the optional validator's generated ID tables. Updating the reference requires reviewing its expectations and regenerating those tables. Additional tests cover client syntax, old fixtures, malformed inputs, limits, serialization boundaries, optional validation, and round trips. There are no web app tests.
 
-Run `pnpm test` for tests and `pnpm bench` for Vitest benchmarks. Benchmarks cover normal teams, large backups, and malformed long lines; they are observations rather than CI speed thresholds. Upstream and Koffing perform different validation and metadata work, so throughput is not a like-for-like measure of every feature.
+Run `pnpm test` for tests and `pnpm bench` for Vitest benchmarks.
+
+## Benchmarks
+
+Compared locally against Pokémon Showdown's official team module (`Teams.import` / `Teams.export`) on Apple Silicon (Node.js 26.15.1, Vitest 5.1.2):
+
+| Task                                   | Koffing                    | Pokémon Showdown           | Comparison   |
+| -------------------------------------- | -------------------------- | -------------------------- | ------------ |
+| Read a 6-Pokémon team                  | ~169,000 / sec (0.006 ms)  | ~108,000 / sec (0.010 ms)  | ~1.6× faster |
+| Export a 6-Pokémon team                | ~414,000 / sec (0.0025 ms) | ~421,000 / sec (0.0024 ms) | At parity    |
+| Read a 100-team backup (600 Pokémon)   | ~1,640 / sec (0.69 ms)     | ~1,100 / sec (0.91 ms)     | ~1.3× faster |
+| Export a 100-team backup (600 Pokémon) | ~3,940 / sec (0.26 ms)     | —                          | —            |
+
+Koffing also preserves team headers/metadata, reports line-by-line diagnostics, and enforces resource limits while parsing. These local numbers are indicative rather than CI thresholds; see [BENCHMARKS.md](BENCHMARKS.md) for the full report and methodology.

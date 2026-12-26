@@ -18,7 +18,8 @@ export class KoffingError extends Error {
   }
 }
 
-export function resolveLimits(options: Options = {}): Limits {
+export function resolveLimits(options?: Options): Limits {
+  if (options === undefined) return DEFAULT_LIMITS;
   if (options.mode !== undefined && options.mode !== "strict" && options.mode !== "permissive") {
     throw new TypeError("mode must be strict or permissive");
   }
@@ -43,8 +44,8 @@ export function checkInput(input: string, limits: Limits): void {
     fail("input-limit", `Input exceeds ${limits.maxInputLength} code units`);
 }
 
-export function finish(diagnostics: Diagnostic[], options: Options): void {
-  if (options.mode === "strict" && diagnostics.length) {
+export function finish(diagnostics: Diagnostic[], options?: Options): void {
+  if (options?.mode === "strict" && diagnostics.length) {
     throw new KoffingError(diagnostics[0]!.message, diagnostics);
   }
 }
