@@ -101,7 +101,7 @@ Run `pnpm test` for tests and `pnpm bench` for Vitest benchmarks.
 
 ## Benchmarks
 
-Compared locally against Pokémon Showdown's official team module (`Teams.import` / `Teams.export`) on Apple Silicon (Node.js 26.15.1, Vitest 5.1.2):
+Compared locally against Pokémon Showdown's official team module (`Teams.import` / `Teams.export`) on Apple Silicon:
 
 | Task                                   | Koffing                    | Pokémon Showdown           | Comparison   |
 | -------------------------------------- | -------------------------- | -------------------------- | ------------ |
