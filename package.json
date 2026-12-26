@@ -10,7 +10,8 @@
     "typecheck": "pnpm -r typecheck",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "check": "pnpm format:check && pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm format:check && pnpm typecheck && pnpm test && pnpm build",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "oxfmt": "^0.84.0",

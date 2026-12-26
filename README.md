@@ -26,6 +26,7 @@ pnpm test          # Library tests with Vitest; no app tests
 pnpm bench         # Parser/export benchmarks, including the pinned Showdown reference
 pnpm format       # Format with oxfmt
 pnpm check        # Formatting, types, library tests, and builds
+pnpm release      # Bump packages/koffing version, commit, and create annotated tag
 ```
 
 The app has a relative Vite base and can be hosted from a subdirectory. Its output is in `apps/web/dist`; library output is in `packages/koffing/dist`.
