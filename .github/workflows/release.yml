@@ -1,0 +1,172 @@
+# Publishes `koffing` to npm and creates a GitHub Release when a semver tag is pushed
+# (`X.Y.Z` or `vX.Y.Z`, including prereleases like `X.Y.Z-beta.1`).
+# A manual run (`workflow_dispatch`) always runs a dry run and creates no GitHub Release.
+#
+# npm trusts this workflow via OIDC trusted publishing (configured on koffing's npm package settings),
+# so no npm token secret is required.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+      - "[0-9]*.[0-9]*.[0-9]*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # npm trusted publishing and provenance.
+      id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No registry-url: it would write an .npmrc with a token line, and a token must never stand
+      # in for trusted publishing.
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Check that npm supports trusted publishing (11.5.1 or later)
+        run: |
+          version="$(npm --version)"
+          if [[ "$(printf '%s\n' 11.5.1 "$version" | sort -V | head -n 1)" != "11.5.1" ]]; then
+            echo "::error::npm $version is too old for trusted publishing (11.5.1 or later)."
+            exit 1
+          fi
+          echo "npm $version"
+
+      - name: Validate release tag and package version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          pkg_version="$(node -p 'JSON.parse(require("node:fs").readFileSync("packages/koffing/package.json", "utf8")).version')"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ ! "$REF_NAME" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$ ]]; then
+              echo "::error::Tag '$REF_NAME' is not a valid semver version."
+              exit 1
+            fi
+            tag_version="${BASH_REMATCH[1]}"
+            if [[ "$tag_version" != "$pkg_version" ]]; then
+              echo "::error::Tag '$REF_NAME' ($tag_version) does not match packages/koffing/package.json version ($pkg_version)."
+              exit 1
+            fi
+          fi
+          prerelease="false"
+          dist_tag="latest"
+          if [[ "$pkg_version" == *-* ]]; then
+            prerelease="true"
+            pre_id="${pkg_version#*-}"
+            pre_id="${pre_id%%.*}"
+            if [[ "$pre_id" =~ ^[A-Za-z][0-9A-Za-z-]*$ ]]; then
+              dist_tag="$pre_id"
+            else
+              dist_tag="next"
+            fi
+          fi
+          echo "version=$pkg_version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify formatting, types, tests, and build
+        run: pnpm check
+
+      - name: Publish koffing to npm
+        working-directory: packages/koffing
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+        run: |
+          npm pack --dry-run
+          if npm view "koffing@${VERSION}" version >/dev/null 2>&1; then
+            echo "koffing@${VERSION} is already published on npm (skipped)."
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" != "push" ]]; then
+            npm publish --dry-run --access public --tag "$DIST_TAG"
+            exit 0
+          fi
+          npm publish --provenance --access public --tag "$DIST_TAG"
+
+  github-release:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          PRERELEASE: ${{ needs.publish.outputs.prerelease }}
+        run: |
+          notes="$RUNNER_TEMP/notes.md"
+          has_changelog_notes="false"
+          if [[ -f CHANGELOG.md ]]; then
+            if node -e '
+              const fs = require("node:fs");
+              const [version] = process.argv.slice(1);
+              const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+              const heading = new RegExp(`^##\\s+\\[?v?${escaped}\\]?(?:\\s|$)`);
+              const lines = fs.readFileSync("CHANGELOG.md", "utf8").split("\n");
+              const start = lines.findIndex((line) => heading.test(line));
+              if (start === -1) process.exit(1);
+              const next = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+              const body = lines.slice(start + 1, next === -1 ? undefined : next).join("\n").trim();
+              if (!body) process.exit(1);
+              process.stdout.write(`${body}\n\nPublished to npm as \`koffing@${version}\`.\n`);
+            ' "$VERSION" > "$notes"; then
+              has_changelog_notes="true"
+            fi
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "$has_changelog_notes" == "true" ]]; then
+              gh release edit "$TAG" --notes-file "$notes"
+            fi
+          else
+            flags=(--title "$TAG" --verify-tag)
+            if [[ "$PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease)
+            fi
+            if [[ "$has_changelog_notes" == "true" ]]; then
+              flags+=(--notes-file "$notes")
+            else
+              flags+=(--generate-notes)
+            fi
+            gh release create "$TAG" "${flags[@]}"
+          fi
