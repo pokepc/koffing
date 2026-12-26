@@ -140,10 +140,9 @@ export function parse(input: string, options: Options = {}): ParseResult {
       if (line.length > 1) move(line.slice(1).trimStart());
       continue;
     }
-    const header = line[0] === "=" ? /^===\s*(.*?)\s*===$/.exec(line) : null;
-    if (header) {
+    if (line.length >= 6 && line.startsWith("===") && line.endsWith("===")) {
       const value: Team = { pokemon: [] };
-      let title = header[1]!.trim();
+      let title = line.slice(3, -3).trim();
       const format = /^\[([^\]]+)\]\s*/.exec(title);
       if (format) {
         value.format = format[1]!.trim();
@@ -167,9 +166,7 @@ export function parse(input: string, options: Options = {}): ParseResult {
     const colon = line.indexOf(":");
     const hasDetail = colon > 0;
     const nature =
-      hasDetail || line.includes("@") || !/\sNature$/i.test(line)
-        ? null
-        : /^(.*?)\s+Nature$/i.exec(line);
+      hasDetail || line.includes("@") || !/\sNature$/i.test(line) ? null : line.slice(0, -6).trim();
     const bare = !hasDetail && /^(Shiny|Gigantamax)$/i.test(line);
     if (!pokemon) {
       const typeNullHeader =
@@ -187,19 +184,38 @@ export function parse(input: string, options: Options = {}): ParseResult {
         identity = identity.slice(0, at).trim();
       }
       let ability: string | undefined;
-      const bracket = /\s*\[([^\]]+)\]$/.exec(identity);
-      if (bracket) {
-        ability = bracket[1]!.trim();
-        identity = identity.slice(0, bracket.index).trim();
+      if (identity.length >= 3 && identity.endsWith("]")) {
+        const open = identity.indexOf("[", identity.lastIndexOf("]", identity.length - 2) + 1);
+        if (open >= 0 && open < identity.length - 2) {
+          ability = identity.slice(open + 1, -1).trim();
+          identity = identity.slice(0, open).trim();
+        }
       }
       let gender: "M" | "F" | "N" | undefined;
-      const sex = /\s*\(([MFN])\)$/.exec(identity);
-      if (sex) {
-        gender = sex[1] as "M" | "F" | "N";
-        identity = identity.slice(0, sex.index).trim();
+      if (
+        identity.length >= 3 &&
+        identity[identity.length - 3] === "(" &&
+        identity[identity.length - 1] === ")"
+      ) {
+        const code = identity[identity.length - 2];
+        if (code === "M" || code === "F" || code === "N") {
+          gender = code;
+          identity = identity.slice(0, -3).trim();
+        }
       }
-      const named = /^(.*?)\s*\(([^()]+)\)$/.exec(identity);
-      const species = (named ? named[2]! : identity).trim();
+      let nickname: string | undefined;
+      let species = identity.trim();
+      if (identity.length >= 3 && identity.endsWith(")")) {
+        const open = identity.lastIndexOf("(");
+        if (
+          open >= 0 &&
+          open < identity.length - 2 &&
+          identity.indexOf(")", open + 1) === identity.length - 1
+        ) {
+          nickname = identity.slice(0, open).trim() || undefined;
+          species = identity.slice(open + 1, -1).trim();
+        }
+      }
       if (!species || /[\[\]@()=]/.test(species)) {
         warn("invalid-header", "Malformed Pokémon header");
         continue;
@@ -207,7 +223,7 @@ export function parse(input: string, options: Options = {}): ParseResult {
       if (count >= limits.maxPokemon) fail("pokemon-limit", "Too many Pokémon", lineNumber);
       count++;
       pokemon = { species, moves: [] };
-      if (named?.[1]?.trim()) pokemon.name = named[1].trim();
+      if (nickname) pokemon.name = nickname;
       if (item && id(item) !== "noitem") pokemon.item = item;
       if (ability && id(ability) !== "selectability") pokemon.ability = ability;
       if (gender) pokemon.gender = gender;
@@ -241,7 +257,7 @@ export function parse(input: string, options: Options = {}): ParseResult {
     }
     if (nature) {
       duplicate("nature");
-      pokemon.nature = nature[1]!.trim();
+      pokemon.nature = nature;
       explicitNature = true;
       continue;
     }
@@ -265,22 +281,25 @@ export function parse(input: string, options: Options = {}): ParseResult {
         decreased = undefined;
         if (!explicitNature) delete pokemon.nature;
         // Showdown's beta client appends the nature, as in `252+ Def / - Atk (Bold)`.
-        const suffix = /\s*\(([^()]*)\)$/.exec(entries);
-        if (suffix) {
-          namedNature = suffix[1]!.trim() || undefined;
-          entries = entries.slice(0, suffix.index);
+        if (entries.endsWith(")")) {
+          const open = entries.lastIndexOf("(");
+          if (open >= 0 && entries.indexOf(")", open + 1) === entries.length - 1) {
+            namedNature = entries.slice(open + 1, -1).trim() || undefined;
+            entries = entries.slice(0, open).trimEnd();
+          }
         }
       }
-      for (const entry of entries.split("/")) {
+      for (const rawEntry of entries.split("/")) {
+        const entry = rawEntry.trim();
         const match =
-          /^\s*(?:([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([+-]?)|([+-]))\s+([a-z .]+)\s*$/i.exec(
+          /^(?:([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([+-]?)|([+-]))\s+([a-z.][a-z .]*)$/i.exec(
             entry,
           );
         const statName = match?.[4]!.toLowerCase().replace(/[ .]/g, "");
         const stat = statName && Object.hasOwn(stats, statName) ? stats[statName] : undefined;
         const modifier = match?.[2] || match?.[3];
         if (!match || !stat || (match[1] !== undefined && !Number.isFinite(Number(match[1])))) {
-          warn("invalid-stat", `Invalid ${spread} entry: ${entry.trim()}`);
+          warn("invalid-stat", `Invalid ${spread} entry: ${entry}`);
           continue;
         }
         // A bare `- Atk` only marks the decreased nature stat, without a value.

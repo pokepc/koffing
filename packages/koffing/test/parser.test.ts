@@ -216,4 +216,45 @@ describe("Showdown text parsing", () => {
   ] as const)("enforces %s limits in permissive mode", (_name, input, limits) => {
     expect(() => parse(input, { limits })).toThrow(KoffingError);
   });
+
+  it("handles team header, bracket, parenthesis and stat edge cases", () => {
+    expect(parse("======")).toEqual({ teams: [{ pokemon: [] }], diagnostics: [] });
+    expect(parse("=====").diagnostics[0]?.code).toBe("invalid-header");
+    expect(parse("Koffing []").diagnostics[0]?.code).toBe("invalid-header");
+    expect(parse("Koffing ()").diagnostics[0]?.code).toBe("invalid-header");
+    expect(parse("(Koffing)").teams[0]!.pokemon[0]).toEqual({ species: "Koffing", moves: [] });
+    expect(parse("Foo (Bar) (Koffing) (F) [Levitate]").teams[0]!.pokemon[0]).toEqual({
+      name: "Foo (Bar)",
+      species: "Koffing",
+      gender: "F",
+      ability: "Levitate",
+      moves: [],
+    });
+    expect(parse("Koffing\nEVs: 252 HP ()\nIVs: 0 Sp. Atk").teams[0]!.pokemon[0]).toEqual({
+      species: "Koffing",
+      evs: { hp: 252 },
+      ivs: { spa: 0 },
+      moves: [],
+    });
+  });
+
+  it("avoids catastrophic backtracking on adversarial long lines (CWE-1333)", () => {
+    const spaces = " ".repeat(16_000);
+    const cases: Array<[string, string]> = [
+      [`===${spaces}x`, "invalid-header"],
+      [`Koffing\nEVs: 1${spaces}!`, "invalid-stat"],
+      [`Koffing\nEVs: +${spaces}!`, "invalid-stat"],
+      [`Koffing\nIVs: 1${spaces}!`, "invalid-stat"],
+      [`Koffing\nSPs: 1${spaces}!`, "invalid-stat"],
+      [`${"[".repeat(16_000)}a`, "invalid-header"],
+      [`a${spaces}(a`, "invalid-header"],
+      [`a${spaces}(M)x`, "invalid-header"],
+      [`Koffing\nEVs: 252 HP${spaces}(Bold`, "invalid-stat"],
+    ];
+    const start = performance.now();
+    for (const [input, expectedCode] of cases) {
+      expect(parse(input).diagnostics[0]?.code).toBe(expectedCode);
+    }
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });

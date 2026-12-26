@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/itsjavi/koffing",
+    "url": "git+https://github.com/pokepc/koffing.git",
     "directory": "packages/koffing"
   },
   "files": [
