@@ -13,11 +13,11 @@
     "check": "pnpm format:check && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
-    "oxfmt": "^0.70.0",
-    "typescript": "^7.0.2"
+    "oxfmt": "^0.84.0",
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=22.12.0"
   },
-  "packageManager": "pnpm@12.5.1"
+  "packageManager": "pnpm@12.30.1"
 }
